@@ -63,29 +63,16 @@
       </div>
     </form>
 
-    <Teleport to="body">
-      <Transition name="fade">
-        <div v-if="created" class="modal-layer" @click.self="created = null">
-          <div class="modal card" role="dialog" aria-modal="true" aria-label="创建成功">
-            <div class="modal__icon">✓</div>
-            <h2 class="modal__title">订单已创建</h2>
-            <p class="modal__text muted">单号 <strong class="mono">{{ created.order_no }}</strong> 已生成，初始状态为「已创建」。</p>
-            <div class="modal__actions">
-              <RouterLink :to="`/orders/${created.order_no}`" class="btn btn--primary" @click="created = null">查看订单详情 →</RouterLink>
-              <button class="btn btn--secondary" @click="created = null">继续录入</button>
-            </div>
-          </div>
-        </div>
-      </Transition>
-    </Teleport>
   </div>
 </template>
 
 <script setup>
 import { ref, reactive } from "vue";
-import { RouterLink } from "vue-router";
+import { useRouter, RouterLink } from "vue-router";
 import { ordersApi } from "../api/orders.js";
 import PartyFields from "../components/PartyFields.vue";
+
+const router = useRouter();
 
 const blankParty = () => ({ name: "", phone: "", address: "" });
 const form = reactive({
@@ -95,7 +82,24 @@ const form = reactive({
 const errors = reactive({});
 const error = ref("");
 const loading = ref(false);
-const created = ref(null);
+
+// 后端 40001 消息形如 `sender.phone 必填` / `package.weight_kg 必须为...`，
+// 反查当前表单字段路径后写入对应红字，未命中的兜底为顶部提示。
+const FIELD_PATHS = [
+  "sender.name", "sender.phone", "sender.address",
+  "receiver.name", "receiver.phone", "receiver.address",
+  "package.weight_kg", "package.quantity", "package.category", "package.remark"
+];
+function applyServerError(e) {
+  const msg = e?.message || "";
+  const matched = FIELD_PATHS.find((path) => msg.startsWith(path));
+  if (matched) {
+    errors[matched] = msg;
+    error.value = "请检查标红的字段";
+  } else {
+    error.value = msg || "提交失败";
+  }
+}
 
 function validate() {
   Object.keys(errors).forEach((k) => delete errors[k]);
@@ -112,16 +116,20 @@ function validate() {
 
 async function submit() {
   error.value = "";
+  Object.keys(errors).forEach((k) => delete errors[k]);
   if (!validate()) { error.value = "请检查标红的字段"; return; }
   loading.value = true;
   try {
-    created.value = await ordersApi.create({
+    const created = await ordersApi.create({
       sender: { ...form.sender },
       receiver: { ...form.receiver },
       package: { ...form.package }
     });
+    // issue #9：提交成功后直接进入订单详情页
+    await router.push(`/orders/${created.order_no}`);
   } catch (e) {
-    error.value = e.message || "提交失败";
+    if (e?.code === 40001) applyServerError(e);
+    else error.value = e?.message || "提交失败";
   } finally {
     loading.value = false;
   }
@@ -140,18 +148,6 @@ async function submit() {
 .req { color: var(--danger); }
 .form-alert { grid-column: 1 / -1; }
 .form-actions { grid-column: 1 / -1; display: flex; justify-content: flex-end; gap: var(--s-3); padding-top: var(--s-4); border-top: 1px solid var(--line); }
-
-.modal-layer { position: fixed; inset: 0; z-index: 90; display: grid; place-items: center; background: rgba(22,32,43,.3); backdrop-filter: blur(4px); padding: 24px; }
-.modal { width: min(440px, 100%); padding: var(--s-7); text-align: center; box-shadow: var(--shadow-lg); }
-.modal__icon { width: 56px; height: 56px; margin: 0 auto var(--s-5); border-radius: 18px; background: var(--success); color: #fff; display: grid; place-items: center; font-size: 26px; font-weight: 700; }
-.modal__title { font-size: 24px; }
-.modal__text { margin-top: 12px; font-size: 15px; }
-.modal__text strong { color: var(--ink); }
-.modal__actions { display: flex; gap: var(--s-3); justify-content: center; margin-top: var(--s-6); }
-.fade-enter-active, .fade-leave-active { transition: opacity 220ms var(--ease); }
-.fade-enter-active .modal, .fade-leave-active .modal { transition: transform 320ms var(--spring); }
-.fade-enter-from, .fade-leave-to { opacity: 0; }
-.fade-enter-from .modal, .fade-leave-to .modal { transform: translateY(16px) scale(.97); }
 
 @media (max-width: 800px) { .form-grid { grid-template-columns: 1fr; } .pkg-grid { grid-template-columns: repeat(2, 1fr); } }
 @media (max-width: 480px) { .pkg-grid { grid-template-columns: 1fr; } .form-actions { flex-direction: column-reverse; } .form-actions .btn { width: 100%; } }

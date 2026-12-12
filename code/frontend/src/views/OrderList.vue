@@ -192,7 +192,13 @@ function reset() { Object.assign(filters, blank()); advanced.value = false; push
 function toggleAdvanced() { advanced.value = !advanced.value; }
 function go(orderNo) { router.push(`/orders/${orderNo}`); }
 
-watch(() => route.query, syncFromUrl);
+// URL 是筛选状态的唯一来源：应用/翻页/重置都只改 query，
+// 由 watch 统一回填 filters 并重新请求，避免各处重复调用与竞态。
+watch(
+  () => route.query,
+  () => { syncFromUrl(); load(); },
+  { deep: true }
+);
 onMounted(() => { syncFromUrl(); load(); });
 </script>
 
